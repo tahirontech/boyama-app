@@ -70,6 +70,88 @@ const normColor = (c) => {
 };
 const isBlack = (c) => c === '#000000';
 
+// ---- path'i düz çokgenlere çevir (görünüm uzayýnda, dönüþüm uygulanmýþ) -> isabet testi için
+function arcPoints(x1, y1, rx, ry, phi, fa, fs, x2, y2, push) {
+  if (rx === 0 || ry === 0) { push(x2, y2); return; }
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  const p = (phi * Math.PI) / 180, cp = Math.cos(p), sp = Math.sin(p);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
+  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lam > 1) { const s = Math.sqrt(lam); rx *= s; ry *= s; }
+  const num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  const den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  let co = Math.sqrt(Math.max(0, num / den));
+  if (fa === fs) co = -co;
+  const cxp = (co * rx * y1p) / ry, cyp = (-co * ry * x1p) / rx;
+  const cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
+  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const th1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dth = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+  if (!fs && dth > 0) dth -= 2 * Math.PI;
+  else if (fs && dth < 0) dth += 2 * Math.PI;
+  const n = Math.max(8, Math.ceil(Math.abs(dth) / (Math.PI / 16)));
+  for (let k = 1; k <= n; k++) {
+    const t = th1 + (dth * k) / n, ex = rx * Math.cos(t), ey = ry * Math.sin(t);
+    push(cp * ex - sp * ey + cx, sp * ex + cp * ey + cy);
+  }
+}
+function flatten(d, m) {
+  const toks = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
+  const subs = [];
+  let cur = null, i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, lc = null, lq = null;
+  const num = () => parseFloat(toks[i++]);
+  const add = (px, py) => cur.push(r1(m[0] * px + m[2] * py + m[4]), r1(m[1] * px + m[3] * py + m[5]));
+  const ensure = () => { if (!cur) { cur = []; subs.push(cur); add(x, y); } };
+  const cubic = (x0, y0, a, b, c2, d2, e, f) => {
+    for (let k = 1; k <= 16; k++) {
+      const t = k / 16, u = 1 - t;
+      add(u*u*u*x0 + 3*u*u*t*a + 3*u*t*t*c2 + t*t*t*e, u*u*u*y0 + 3*u*u*t*b + 3*u*t*t*d2 + t*t*t*f);
+    }
+  };
+  const quad = (x0, y0, a, b, e, f) => {
+    for (let k = 1; k <= 12; k++) {
+      const t = k / 12, u = 1 - t;
+      add(u*u*x0 + 2*u*t*a + t*t*e, u*u*y0 + 2*u*t*b + t*t*f);
+    }
+  };
+  while (i < toks.length) {
+    if (/[a-zA-Z]/.test(toks[i])) cmd = toks[i++];
+    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase();
+    const ox = rel ? x : 0, oy = rel ? y : 0;
+    if (C === 'Z') { x = sx; y = sy; cur = null; lc = lq = null; continue; }
+    if (C === 'M') {
+      x = num() + ox; y = num() + oy; sx = x; sy = y;
+      cur = []; subs.push(cur); add(x, y);
+      cmd = rel ? 'l' : 'L'; lc = lq = null; continue;
+    }
+    ensure();
+    if (C === 'L') { x = num() + ox; y = num() + oy; add(x, y); lc = lq = null; }
+    else if (C === 'H') { x = num() + ox; add(x, y); lc = lq = null; }
+    else if (C === 'V') { y = num() + oy; add(x, y); lc = lq = null; }
+    else if (C === 'C') {
+      const a = num() + ox, b = num() + oy, c2 = num() + ox, d2 = num() + oy, e = num() + ox, f = num() + oy;
+      cubic(x, y, a, b, c2, d2, e, f); lc = [c2, d2]; lq = null; x = e; y = f;
+    } else if (C === 'S') {
+      const a = lc ? 2 * x - lc[0] : x, b = lc ? 2 * y - lc[1] : y;
+      const c2 = num() + ox, d2 = num() + oy, e = num() + ox, f = num() + oy;
+      cubic(x, y, a, b, c2, d2, e, f); lc = [c2, d2]; lq = null; x = e; y = f;
+    } else if (C === 'Q') {
+      const a = num() + ox, b = num() + oy, e = num() + ox, f = num() + oy;
+      quad(x, y, a, b, e, f); lq = [a, b]; lc = null; x = e; y = f;
+    } else if (C === 'T') {
+      const a = lq ? 2 * x - lq[0] : x, b = lq ? 2 * y - lq[1] : y;
+      const e = num() + ox, f = num() + oy;
+      quad(x, y, a, b, e, f); lq = [a, b]; lc = null; x = e; y = f;
+    } else if (C === 'A') {
+      const rx = num(), ry = num(), phi = num(), fa = num(), fs = num();
+      const e = num() + ox, f = num() + oy;
+      arcPoints(x, y, rx, ry, phi, fa, fs, e, f, add); x = e; y = f; lc = lq = null;
+    } else { i++; }
+  }
+  return subs.filter((s) => s.length >= 6);
+}
+const r1 = (n) => Math.round(n * 10) / 10;
 function convert(file) {
   const svg = fs.readFileSync(path.join(SRC, file), 'utf8').replace(/<metadata[\s\S]*?<\/metadata\s*>/g, '');
   const viewBox = (svg.match(/viewBox="([^"]+)"/) || [])[1] || '0 0 100 100';
@@ -115,6 +197,7 @@ function convert(file) {
       fillRule: st['fill-rule'] === 'evenodd' ? 'evenodd' : undefined,
       closed: /z\s*$/i.test(d),
       srcId: a.id,
+      m,
     });
   }
 
@@ -133,16 +216,16 @@ function convert(file) {
       if (it.closed) {
         // kapalÄ± ama iÃ§i boÅŸ Ã§izgi: bÃ¶lgeye yÃ¼kselt
         n++; stats.promoted++; stats.regions++;
-        order.push({ kind: 'region', id: `r${n}`, ...base, fill: '#FFFFFF' });
+        order.push({ kind: 'region', id: `r${n}`, ...base, fill: '#FFFFFF', poly: flatten(it.d, it.m) });
       } else {
         stats.openLines.push(it.srcId);
       }
     } else if (isBlack(it.fill)) {
       stats.solids++;
-      order.push({ kind: 'solid', ...base, fill: '#000000' });
+      order.push({ kind: 'solid', ...base, fill: '#000000', poly: flatten(it.d, it.m) });
     } else {
       n++; stats.regions++;
-      order.push({ kind: 'region', id: `r${n}`, ...base, fill: '#FFFFFF' });
+      order.push({ kind: 'region', id: `r${n}`, ...base, fill: '#FFFFFF', poly: flatten(it.d, it.m) });
     }
     if (it.stroke !== 'none') {
       stats.lines++;
@@ -171,6 +254,6 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(OUT, 'types.ts'),
-  `export type Matrix = [number, number, number, number, number, number];\n\nexport type DrawingCategory = 'animals' | 'food' | 'objects';\n\ninterface Geo {\n  d: string;\n  transform?: Matrix;\n  fillRule?: 'evenodd';\n}\n\n/** Boyanabilir kapalÄ± alan (baÅŸlangÄ±Ã§ #FFFFFF) veya kilitli siyah detay. */\nexport type Layer =\n  | (Geo & { kind: 'region'; id: string; fill: string })\n  | (Geo & { kind: 'solid'; fill: string });\n\n/** Kilitli dÄ±ÅŸ Ã§izgi. */\nexport interface Line extends Geo {\n  stroke: string;\n  strokeWidth?: number;\n  linejoin?: 'round' | 'miter' | 'bevel';\n  linecap?: 'round' | 'butt' | 'square';\n}\n\nexport interface Drawing {\n  id: string;\n  name: string;\n  category: DrawingCategory;\n  viewBox: string;\n  layers: Layer[];\n  lines: Line[];\n}\n`
+  `export type Matrix = [number, number, number, number, number, number];\n\nexport type DrawingCategory = 'animals' | 'food' | 'objects';\n\ninterface Geo {\n  d: string;\n  transform?: Matrix;\n  fillRule?: 'evenodd';\n}\n\n/** Boyanabilir kapalÄ± alan (baÅŸlangÄ±Ã§ #FFFFFF) veya kilitli siyah detay. */\nexport type Layer =\n  | (Geo & { kind: 'region'; id: string; fill: string; poly: number[][] })\n  | (Geo & { kind: 'solid'; fill: string; poly: number[][] });\n\n/** Kilitli dÄ±ÅŸ Ã§izgi. */\nexport interface Line extends Geo {\n  stroke: string;\n  strokeWidth?: number;\n  linejoin?: 'round' | 'miter' | 'bevel';\n  linecap?: 'round' | 'butt' | 'square';\n}\n\nexport interface Drawing {\n  id: string;\n  name: string;\n  category: DrawingCategory;\n  viewBox: string;\n  layers: Layer[];\n  lines: Line[];\n}\n`
 );
 console.log(reportLines.join('\n'));

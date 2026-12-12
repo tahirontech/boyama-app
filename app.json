@@ -3,7 +3,7 @@
     "name": "Haydi Boyayalım",
     "slug": "boyama-app",
     "version": "1.0.0",
-    "orientation": "default",
+    "orientation": "landscape",
     "scheme": "boyama",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -47,3 +47,4 @@
     ]
   }
 }
+

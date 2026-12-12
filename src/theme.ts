@@ -21,7 +21,7 @@ export const COLORS = {
 export interface PaletteColor {
   id: string;
   hex: string;
-  eraser?: boolean;
+  premium?: boolean;
 }
 
 /** 16 canlı + pastel renk + silgi (beyaz). */
@@ -42,7 +42,10 @@ export const PALETTE: PaletteColor[] = [
   { id: 'lavender', hex: '#D9C4FF' },
   { id: 'rose', hex: '#FFC2D9' },
   { id: 'grey', hex: '#AEB6C4' },
-  { id: 'eraser', hex: '#FFFFFF', eraser: true },
+  { id: 'gold', hex: '#E6B422', premium: true },
+  { id: 'silver', hex: '#C3CAD6', premium: true },
+  { id: 'neonpink', hex: '#FF2FD0', premium: true },
+  { id: 'neongreen', hex: '#3DFF2A', premium: true },
 ];
 
 /** Hex rengi koyulaştırır (3D buton alt kenarı için). */

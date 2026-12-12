@@ -2,67 +2,142 @@ import { Ionicons } from '@expo/vector-icons';
 import * as MediaLibrary from 'expo-media-library';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type ViewShot from 'react-native-view-shot';
 import { captureRef } from 'react-native-view-shot';
 import { getDrawing } from '../../src/assets/drawings';
-import { ColorPalette } from '../../src/components/ColorPalette';
+import { ColorStrip } from '../../src/components/ColorPalette';
 import { ColoringCanvas } from '../../src/components/ColoringCanvas';
 import { Confetti } from '../../src/components/Confetti';
 import { FunBackground } from '../../src/components/FunBackground';
+import { BrushIcon, BucketIcon, EraserIcon, MarkerIcon, PencilIcon } from '../../src/components/ToolIcons';
 import { ToyButton } from '../../src/components/ToyButton';
 import { success, tap } from '../../src/lib/feedback';
+import type { Stroke } from '../../src/lib/geometry';
 import { useSound } from '../../src/lib/sound';
 import { COLORS, FONT, PALETTE, PaletteColor } from '../../src/theme';
 
 const MAX_UNDO = 50;
 type Fills = Record<string, string>;
+type Snap = { fills: Fills; strokes: Stroke[] };
+type Tool = 'bucket' | 'marker' | 'brush' | 'pencil' | 'eraser';
+type ToastKind = 'ok' | 'err' | 'info';
+
+/** Kalınlıklar göreli birimdir (tuval boyutunun ~1/700'ü). [küçük, orta, büyük] */
+const TOOL_CFG: Record<Exclude<Tool, 'bucket' | 'eraser'>, { widths: number[]; opacity: number }> = {
+  marker: { widths: [9, 18, 32], opacity: 1 },
+  brush: { widths: [14, 28, 48], opacity: 0.75 },
+  pencil: { widths: [3, 6, 11], opacity: 1 },
+};
+const ERASER_R = [9, 18, 32];
+const DOT = [14, 22, 30];
+
+const TOOLS: { id: Tool; label: string }[] = [
+  { id: 'bucket', label: 'Boya kovası' },
+  { id: 'marker', label: 'Keçeli kalem' },
+  { id: 'brush', label: 'Fırça' },
+  { id: 'pencil', label: 'Kalem' },
+  { id: 'eraser', label: 'Silgi' },
+];
+
+function ToolIcon({ tool, size, color }: { tool: Tool; size: number; color: string }) {
+  switch (tool) {
+    case 'bucket':
+      return <BucketIcon size={size} color={color} />;
+    case 'marker':
+      return <MarkerIcon size={size} color={color} />;
+    case 'brush':
+      return <BrushIcon size={size} color={color} />;
+    case 'pencil':
+      return <PencilIcon size={size} color={color} />;
+    default:
+      return <EraserIcon size={size} color={color} />;
+  }
+}
 
 export default function Paint() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const { play } = useSound();
   const drawing = getDrawing(String(id));
 
   const [fills, setFills] = useState<Fills>({});
-  const [history, setHistory] = useState<Fills[]>([]);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [history, setHistory] = useState<Snap[]>([]);
   const [color, setColor] = useState<PaletteColor>(PALETTE[0]);
+  const [tool, setTool] = useState<Tool>('bucket');
+  const [sizeIdx, setSizeIdx] = useState(1);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confetti, setConfetti] = useState(0);
-  const [toast, setToast] = useState<{ text: string; ok: boolean; k: number } | null>(null);
+  const [toast, setToast] = useState<{ text: string; kind: ToastKind; k: number } | null>(null);
   const shotRef = useRef<ViewShot>(null);
   const colorRef = useRef(color);
   colorRef.current = color;
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
   const fillsRef = useRef(fills);
   fillsRef.current = fills;
+  const strokesRef = useRef(strokes);
+  strokesRef.current = strokes;
 
-  const showToast = useCallback((text: string, ok = true) => {
-    const k = Date.now();
-    setToast({ text, ok, k });
-    setTimeout(() => setToast((t) => (t && t.k === k ? null : t)), 2400);
+  const pushHistory = useCallback(() => {
+    const snap: Snap = { fills: fillsRef.current, strokes: strokesRef.current };
+    setHistory((h) => [...h.slice(-(MAX_UNDO - 1)), snap]);
   }, []);
 
+  const showToast = useCallback((text: string, kind: ToastKind = 'ok') => {
+    const k = Date.now();
+    setToast({ text, kind, k });
+    setTimeout(() => setToast((t) => (t && t.k === k ? null : t)), 2200);
+  }, []);
+
+  /** Boya kovası dokunuşu (ve silgiyle tek dokunuş: bölgeyi beyaza döndür). */
   const onRegionPress = useCallback(
     (rid: string) => {
       const cur = fillsRef.current;
-      const hex = colorRef.current.hex.toUpperCase();
+      const hex = (toolRef.current === 'eraser' ? '#FFFFFF' : colorRef.current.hex).toUpperCase();
       if ((cur[rid] ?? '#FFFFFF').toUpperCase() === hex) return;
-      setHistory((h) => [...h.slice(-(MAX_UNDO - 1)), cur]);
+      pushHistory();
       setFills({ ...cur, [rid]: hex });
       tap();
       play('fill');
     },
-    [play]
+    [play, pushHistory]
   );
+
+  const onStrokeCommit = useCallback(
+    (s: Stroke) => {
+      pushHistory();
+      setStrokes((a) => [...a, s]);
+      tap();
+      play('fill');
+    },
+    [play, pushHistory]
+  );
+
+  const onEraseStrokes = useCallback((ids: number[]) => {
+    setStrokes((a) => a.filter((s) => !ids.includes(s.id)));
+  }, []);
+
+  const selectColor = (c: PaletteColor) => {
+    if (c.premium) {
+      showToast('Yakında • Premium', 'info');
+      return;
+    }
+    setColor(c);
+    if (tool === 'eraser') setTool('bucket');
+  };
 
   const undo = () => {
     setHistory((h) => {
       if (!h.length) return h;
-      setFills(h[h.length - 1]);
+      const s = h[h.length - 1];
+      setFills(s.fills);
+      setStrokes(s.strokes);
       play('undo');
       return h.slice(0, -1);
     });
@@ -70,8 +145,9 @@ export default function Paint() {
 
   const clearAll = () => {
     setConfirmClear(false);
-    if (Object.keys(fills).length) setHistory((h) => [...h.slice(-(MAX_UNDO - 1)), fills]);
+    if (Object.keys(fills).length || strokes.length) pushHistory();
     setFills({});
+    setStrokes([]);
   };
 
   const save = async () => {
@@ -85,7 +161,7 @@ export default function Paint() {
       } else {
         const perm = await MediaLibrary.requestPermissionsAsync(true);
         if (!perm.granted) {
-          showToast('İzin gerekli', false);
+          showToast('İzin gerekli', 'err');
           return;
         }
         await MediaLibrary.saveToLibraryAsync(uri);
@@ -95,13 +171,13 @@ export default function Paint() {
       setConfetti(Date.now());
       showToast('Kaydedildi!');
     } catch {
-      showToast('Kaydedilemedi', false);
+      showToast('Kaydedilemedi', 'err');
     }
   };
 
   if (!drawing) {
     return (
-      <FunBackground>
+      <FunBackground color="#FFF1D0">
         <View style={styles.missing}>
           <ToyButton color={COLORS.red} round height={64} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={32} color="#fff" />
@@ -111,67 +187,115 @@ export default function Paint() {
     );
   }
 
-  const landscape = width > height;
-  const wide = width >= 700;
-  const toolSize = wide ? 68 : 56;
+  const availH = height - insets.top - insets.bottom - 20;
+  const leftBtn = Math.max(46, Math.min(76, Math.floor((availH - 3 * 14 - 4 * 6) / 4)));
+  const toolBtn = Math.max(44, Math.min(66, Math.floor((availH - 48 - 5 * 18) / 5)));
+  const swatch = Math.max(40, Math.min(58, Math.floor(availH / 7)));
 
-  const paletteSize = landscape
-    ? Math.max(34, Math.min(64, Math.floor((height - insets.top - insets.bottom - toolSize - 130) / 6) - 14))
-    : wide
-      ? Math.min(64, Math.floor((width - 80) / 9) - 10)
-      : Math.min(56, Math.floor((width - 60) / 6) - 10);
-  const paletteCols = landscape ? 3 : wide ? 9 : 6;
+  const mode = tool === 'bucket' ? 'fill' : tool === 'eraser' ? 'erase' : 'draw';
+  const drawCfg = tool === 'bucket' || tool === 'eraser' ? TOOL_CFG.marker : TOOL_CFG[tool];
+  const brush = { color: color.hex, width: drawCfg.widths[sizeIdx], opacity: drawCfg.opacity };
+  const sizesActive = tool !== 'bucket';
 
-  const palette = <ColorPalette selected={color.id} onSelect={setColor} size={paletteSize} columns={paletteCols} />;
+  const toastBg = toast?.kind === 'ok' ? COLORS.green : toast?.kind === 'err' ? COLORS.red : COLORS.purple;
+  const toastIcon = toast?.kind === 'ok' ? 'star' : toast?.kind === 'err' ? 'alert-circle' : 'lock-closed';
 
   return (
-    <FunBackground color="#FFE9A8">
-      <View style={[styles.root, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
-        <View style={styles.toolbar}>
-          <ToyButton color={COLORS.red} round height={toolSize} onPress={() => router.back()} accessibilityLabel="Galeri">
-            <Ionicons name="arrow-back" size={toolSize * 0.5} color="#fff" />
-          </ToyButton>
-          <View style={styles.toolRight}>
-            <ToyButton color={COLORS.skyDark} round height={toolSize} onPress={undo} disabled={!history.length} accessibilityLabel="Geri al">
-              <Ionicons name="arrow-undo" size={toolSize * 0.5} color="#fff" />
+    <FunBackground color="#FFF1D0">
+      <View style={[styles.root, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10, paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
+        {/* SOL RAY */}
+        <View style={styles.leftRail}>
+          <View style={styles.railGroup}>
+            <ToyButton color={COLORS.green} round height={leftBtn} onPress={() => router.back()} accessibilityLabel="Tamam">
+              <Ionicons name="checkmark" size={leftBtn * 0.62} color="#fff" />
             </ToyButton>
-            <ToyButton color={COLORS.orange} round height={toolSize} onPress={() => setConfirmClear(true)} accessibilityLabel="Temizle">
-              <Ionicons name="trash" size={toolSize * 0.5} color="#fff" />
+            <ToyButton color={COLORS.skyDark} round height={leftBtn} onPress={save} accessibilityLabel="Kaydet">
+              <Ionicons name="download" size={leftBtn * 0.5} color="#fff" />
             </ToyButton>
-            <ToyButton color={COLORS.green} round height={toolSize} onPress={save} accessibilityLabel="Kaydet">
-              <Ionicons name="download" size={toolSize * 0.5} color="#fff" />
+          </View>
+          <View style={styles.railGroup}>
+            <ToyButton color={COLORS.red} round height={leftBtn} onPress={() => setConfirmClear(true)} accessibilityLabel="Temizle">
+              <Ionicons name="trash" size={leftBtn * 0.5} color="#fff" />
+            </ToyButton>
+            <ToyButton color="#FFA726" round height={leftBtn} onPress={undo} disabled={!history.length} accessibilityLabel="Geri al">
+              <Ionicons name="arrow-undo" size={leftBtn * 0.5} color="#fff" />
             </ToyButton>
           </View>
         </View>
 
-        <View style={[styles.body, { flexDirection: landscape ? 'row' : 'column' }]}>
-          <View style={styles.canvasWrap}>
-            <ColoringCanvas ref={shotRef} drawing={drawing} fills={fills} onRegionPress={onRegionPress} />
+        {/* ORTA: TUVAL */}
+        <View style={styles.canvasWrap}>
+          <ColoringCanvas
+            ref={shotRef}
+            drawing={drawing}
+            fills={fills}
+            strokes={strokes}
+            mode={mode}
+            brush={brush}
+            eraserRadius={ERASER_R[sizeIdx]}
+            onRegionPress={onRegionPress}
+            onStrokeCommit={onStrokeCommit}
+            onBeginErase={pushHistory}
+            onEraseStrokes={onEraseStrokes}
+          />
+        </View>
+
+        {/* SAĞ DOCKED RAY: renk şeridi (iç) + araç çubuğu (dış) */}
+        <View style={styles.rightRail}>
+          <ColorStrip selected={color.id} onSelect={selectColor} size={swatch} height={availH} />
+          <View style={[styles.toolCol, { height: availH }]}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.toolScroll}>
+              {TOOLS.map((t) => {
+                const on = tool === t.id;
+                return (
+                  <View key={t.id} style={[styles.toolWrap, on && styles.toolOn]}>
+                    <ToyButton color={on ? '#FFFFFF' : '#DDE5F0'} round height={toolBtn} onPress={() => setTool(t.id)} accessibilityLabel={t.label}>
+                      <ToolIcon tool={t.id} size={toolBtn * 0.78} color={color.hex} />
+                    </ToyButton>
+                  </View>
+                );
+              })}
+            </ScrollView>
+            <View style={[styles.sizes, !sizesActive && { opacity: 0.35 }]} pointerEvents={sizesActive ? 'auto' : 'none'}>
+              {DOT.map((d, i) => (
+                <Pressable key={i} onPress={() => setSizeIdx(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Kalınlık ${i + 1}`} style={styles.dotBox}>
+                  <View
+                    style={{
+                      width: d,
+                      height: d,
+                      borderRadius: d / 2,
+                      backgroundColor: sizeIdx === i ? '#3B2E5A' : '#9AA3B8',
+                      borderWidth: 2,
+                      borderColor: sizeIdx === i ? '#FFD23F' : 'transparent',
+                    }}
+                  />
+                </Pressable>
+              ))}
+            </View>
           </View>
-          <View style={[styles.paletteWrap, landscape ? { justifyContent: 'center' } : { paddingTop: 10 }]}>{palette}</View>
         </View>
       </View>
 
       <Confetti seed={confetti} />
 
       {toast && (
-        <Animated.View key={toast.k} entering={ZoomIn.springify()} exiting={FadeOut} style={[styles.toast, { top: insets.top + 90, backgroundColor: toast.ok ? COLORS.green : COLORS.red }]} pointerEvents="none">
-          <Ionicons name={toast.ok ? 'star' : 'alert-circle'} size={32} color="#FFE45C" />
+        <Animated.View key={toast.k} entering={ZoomIn.springify()} exiting={FadeOut} style={[styles.toast, { top: insets.top + 16, backgroundColor: toastBg }]} pointerEvents="none">
+          <Ionicons name={toastIcon} size={28} color="#FFE45C" />
           <Text style={styles.toastText}>{toast.text}</Text>
         </Animated.View>
       )}
 
-      <Modal transparent visible={confirmClear} animationType="fade" onRequestClose={() => setConfirmClear(false)} supportedOrientations={['portrait', 'landscape']}>
+      <Modal transparent visible={confirmClear} animationType="fade" onRequestClose={() => setConfirmClear(false)} supportedOrientations={['landscape']}>
         <View style={styles.backdrop}>
           <Animated.View entering={FadeInDown.springify()} style={styles.dialog}>
-            <Text style={{ fontSize: 64 }}>🧽</Text>
+            <Text style={{ fontSize: 56 }}>🧽</Text>
             <Text style={styles.dialogTitle}>Baştan başlayalım mı?</Text>
             <View style={styles.dialogRow}>
-              <ToyButton color={COLORS.red} round height={76} onPress={() => setConfirmClear(false)} accessibilityLabel="Hayır">
-                <Ionicons name="close" size={44} color="#fff" />
+              <ToyButton color={COLORS.red} round height={72} onPress={() => setConfirmClear(false)} accessibilityLabel="Hayır">
+                <Ionicons name="close" size={42} color="#fff" />
               </ToyButton>
-              <ToyButton color={COLORS.green} round height={76} onPress={clearAll} accessibilityLabel="Evet">
-                <Ionicons name="checkmark" size={44} color="#fff" />
+              <ToyButton color={COLORS.green} round height={72} onPress={clearAll} accessibilityLabel="Evet">
+                <Ionicons name="checkmark" size={42} color="#fff" />
               </ToyButton>
             </View>
           </Animated.View>
@@ -182,38 +306,54 @@ export default function Paint() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, flexDirection: 'row', gap: 14 },
   missing: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  toolRight: { flexDirection: 'row', gap: 16 },
-  body: { flex: 1, gap: 12 },
-  canvasWrap: { flex: 1, paddingBottom: 6 },
-  paletteWrap: { alignItems: 'center' },
+  leftRail: { justifyContent: 'space-between', alignItems: 'center' },
+  railGroup: { gap: 14, alignItems: 'center' },
+  canvasWrap: { flex: 1 },
+  rightRail: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  toolCol: { width: 92, alignItems: 'center' },
+  toolScroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  toolWrap: { padding: 3, borderRadius: 60, borderWidth: 3, borderColor: 'transparent' },
+  toolOn: { borderColor: '#3B2E5A', backgroundColor: 'rgba(255,255,255,0.7)' },
+  sizes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 44,
+    width: 92,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.75)',
+    borderWidth: 2,
+    borderBottomWidth: 4,
+    borderColor: '#E3D2A8',
+  },
+  dotBox: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
   toast: {
     position: 'absolute',
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 28,
-    paddingVertical: 14,
+    paddingHorizontal: 26,
+    paddingVertical: 10,
     borderRadius: 40,
     borderBottomWidth: 6,
     borderColor: 'rgba(0,0,0,0.25)',
   },
-  toastText: { fontFamily: FONT.bold, fontSize: 30, color: '#fff' },
+  toastText: { fontFamily: FONT.bold, fontSize: 26, color: '#fff' },
   backdrop: { flex: 1, backgroundColor: 'rgba(59,46,90,0.55)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   dialog: {
     backgroundColor: '#fff',
     borderRadius: 36,
     borderBottomWidth: 8,
     borderColor: '#DCE6EE',
-    padding: 32,
+    padding: 24,
     alignItems: 'center',
-    gap: 16,
+    gap: 12,
     maxWidth: 420,
     width: '100%',
   },
-  dialogTitle: { fontFamily: FONT.bold, fontSize: 30, color: COLORS.ink, textAlign: 'center' },
-  dialogRow: { flexDirection: 'row', gap: 36, marginTop: 8 },
+  dialogTitle: { fontFamily: FONT.bold, fontSize: 28, color: COLORS.ink, textAlign: 'center' },
+  dialogRow: { flexDirection: 'row', gap: 36, marginTop: 4 },
 });

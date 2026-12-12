@@ -10,8 +10,8 @@ interface Geo {
 
 /** Boyanabilir kapalı alan (başlangıç #FFFFFF) veya kilitli siyah detay. */
 export type Layer =
-  | (Geo & { kind: 'region'; id: string; fill: string })
-  | (Geo & { kind: 'solid'; fill: string });
+  | (Geo & { kind: 'region'; id: string; fill: string; poly: number[][] })
+  | (Geo & { kind: 'solid'; fill: string; poly: number[][] });
 
 /** Kilitli dış çizgi. */
 export interface Line extends Geo {
