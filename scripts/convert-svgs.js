@@ -1,12 +1,12 @@
-/* raw-svgs -> src/assets/drawings/*.ts dönüştürücü (bağımlılıksız).
- * Çalıştır: node scripts/convert-svgs.js
+/* raw-svgs -> src/assets/drawings/*.ts dÃ¶nÃ¼ÅtÃ¼rÃ¼cÃ¼ (baÄÄ±mlÄ±lÄ±ksÄ±z).
+ * ÃalÄ±ÅtÄ±r: node scripts/convert-svgs.js
  * Kurallar:
- *  - fill:none çizgiler            -> "lines" (kilitli, boyanamaz)
- *  - siyah dolgular (gözbebeği)    -> "solids" (kilitli)
- *  - diğer tüm dolgular            -> "regions" (beyaz #FFFFFF, benzersiz id, tıklanabilir)
- *  - stroke'lar tüm bölgelerin üstünde "lines" katmanı olarak çizilir
- *  - kapalı ama fill:none olan, kopyası olmayan path'ler bölgeye yükseltilir
- *  - gölge/blur/arka plan rect'i temizlenir (bu dosyalarda yok, yine de filtrelenir)
+ *  - fill:none Ã§izgiler            -> "lines" (kilitli, boyanamaz)
+ *  - siyah dolgular (gÃ¶zbebeÄi)    -> "solids" (kilitli)
+ *  - diÄer tÃ¼m dolgular            -> "regions" (beyaz #FFFFFF, benzersiz id, tÄ±klanabilir)
+ *  - stroke'lar tÃ¼m bÃ¶lgelerin Ã¼stÃ¼nde "lines" katmanÄ± olarak Ã§izilir
+ *  - kapalÄ± ama fill:none olan, kopyasÄ± olmayan path'ler bÃ¶lgeye yÃ¼kseltilir
+ *  - gÃ¶lge/blur/arka plan rect'i temizlenir (bu dosyalarda yok, yine de filtrelenir)
  */
 const fs = require('fs');
 const path = require('path');
@@ -16,12 +16,12 @@ const SRC = path.join(ROOT, 'raw-svgs');
 const OUT = path.join(ROOT, 'src', 'assets', 'drawings');
 
 const META = {
-  cat: { name: 'Kedi', category: 'animals', match: /^cat/ },
-  jelly: { name: 'Jöle', category: 'food', match: /^jelly/ },
+  cat: { name: 'Kedi', category: 'animals', match: /^cat/, lock: ['path3185', 'path3197'] }, // göz parlamalarý kilitli
+  jelly: { name: 'JÃ¶le', category: 'food', match: /^jelly/ },
   penguin: { name: 'Penguen', category: 'animals', match: /^penguin/ },
 };
 
-// ---- matris yardımcıları: [a b c d e f]
+// ---- matris yardÄ±mcÄ±larÄ±: [a b c d e f]
 const mul = (m, n) => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
   m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
@@ -70,7 +70,7 @@ const normColor = (c) => {
 };
 const isBlack = (c) => c === '#000000';
 
-// ---- path'i d�z �okgenlere �evir (g�r�n�m uzay�nda, d�n���m uygulanm��) -> isabet testi i�in
+// ---- path'i düz çokgenlere çevir (görünüm uzayýnda, dönüþüm uygulanmýþ) -> isabet testi için
 function arcPoints(x1, y1, rx, ry, phi, fa, fs, x2, y2, push) {
   if (rx === 0 || ry === 0) { push(x2, y2); return; }
   rx = Math.abs(rx); ry = Math.abs(ry);
@@ -152,7 +152,7 @@ function flatten(d, m) {
   return subs.filter((s) => s.length >= 6);
 }
 const r1 = (n) => Math.round(n * 10) / 10;
-function convert(file) {
+function convert(file, lock = []) {
   const svg = fs.readFileSync(path.join(SRC, file), 'utf8').replace(/<metadata[\s\S]*?<\/metadata\s*>/g, '');
   const viewBox = (svg.match(/viewBox="([^"]+)"/) || [])[1] || '0 0 100 100';
   const re = /<(\/?)(g|path|rect|filter|circle|ellipse)\b([\s\S]*?)(\/?)>/g;
@@ -174,7 +174,7 @@ function convert(file) {
     }
     if (close) continue;
     if (tag === 'filter' || tag === 'rect') {
-      report.push(`${tag} öğesi temizlendi`);
+      report.push(`${tag} Ã¶Äesi temizlendi`);
       continue;
     }
     if (tag !== 'path') continue;
@@ -201,11 +201,11 @@ function convert(file) {
     });
   }
 
-  // yinelenen (aynı d + aynı dönüşüm) fill:none path'leri at
+  // yinelenen (aynÄ± d + aynÄ± dÃ¶nÃ¼ÅÃ¼m) fill:none path'leri at
   const key = (i) => i.d + JSON.stringify(i.transform);
   const filledKeys = new Set(items.filter((i) => i.fill !== 'none').map(key));
 
-  const order = []; // z-sıralı { kind: 'region' | 'solid', ... }
+  const order = []; // z-sÄ±ralÄ± { kind: 'region' | 'solid', ... }
   const lines = [];
   const stats = { regions: 0, solids: 0, lines: 0, promoted: 0, dupDropped: 0, openLines: [] };
   let n = 0;
@@ -214,12 +214,15 @@ function convert(file) {
     if (it.fill === 'none') {
       if (filledKeys.has(key(it))) { stats.dupDropped++; continue; }
       if (it.closed) {
-        // kapalı ama içi boş çizgi: bölgeye yükselt
+        // kapalÄ± ama iÃ§i boÅ Ã§izgi: bÃ¶lgeye yÃ¼kselt
         n++; stats.promoted++; stats.regions++;
         order.push({ kind: 'region', id: `r${n}`, ...base, fill: '#FFFFFF', poly: flatten(it.d, it.m) });
       } else {
         stats.openLines.push(it.srcId);
       }
+    } else if (lock.includes(it.srcId)) {
+      stats.solids++;
+      order.push({ kind: 'solid', ...base, fill: it.fill.toUpperCase(), poly: flatten(it.d, it.m) });
     } else if (isBlack(it.fill)) {
       stats.solids++;
       order.push({ kind: 'solid', ...base, fill: '#000000', poly: flatten(it.d, it.m) });
@@ -240,13 +243,13 @@ const ids = [];
 const reportLines = [];
 for (const file of fs.readdirSync(SRC).filter((f) => f.toLowerCase().endsWith('.svg'))) {
   const id = Object.keys(META).find((k) => META[k].match.test(file.toLowerCase()));
-  if (!id) { console.warn('Meta yok, atlandı:', file); continue; }
-  const { viewBox, order, lines, stats, report } = convert(file);
+  if (!id) { console.warn('Meta yok, atlandÄ±:', file); continue; }
+  const { viewBox, order, lines, stats, report } = convert(file, META[id].lock);
   const data = { id, name: META[id].name, category: META[id].category, viewBox, layers: order, lines };
-  const src = `// OTOMATİK ÜRETİLDİ: scripts/convert-svgs.js  (kaynak: raw-svgs/${file})\nimport type { Drawing } from './types';\n\nconst drawing: Drawing = ${JSON.stringify(data, null, 2)};\n\nexport default drawing;\n`;
+  const src = `// OTOMATÄ°K ÃRETÄ°LDÄ°: scripts/convert-svgs.js  (kaynak: raw-svgs/${file})\nimport type { Drawing } from './types';\n\nconst drawing: Drawing = ${JSON.stringify(data, null, 2)};\n\nexport default drawing;\n`;
   fs.writeFileSync(path.join(OUT, `${id}.ts`), src);
   ids.push(id);
-  reportLines.push(`${file}: ${stats.regions} boyanabilir bölge (${stats.promoted} tanesi kapalı çizgiden yükseltildi), ${stats.solids} kilitli siyah detay, ${stats.lines} çizgi katmanı, ${stats.dupDropped} kopya çizgi atıldı, açık/kapanmayan çizgiler: [${stats.openLines.join(', ')}]${report.length ? ' | ' + report.join(', ') : ''}`);
+  reportLines.push(`${file}: ${stats.regions} boyanabilir bÃ¶lge (${stats.promoted} tanesi kapalÄ± Ã§izgiden yÃ¼kseltildi), ${stats.solids} kilitli siyah detay, ${stats.lines} Ã§izgi katmanÄ±, ${stats.dupDropped} kopya Ã§izgi atÄ±ldÄ±, aÃ§Ä±k/kapanmayan Ã§izgiler: [${stats.openLines.join(', ')}]${report.length ? ' | ' + report.join(', ') : ''}`);
 }
 fs.writeFileSync(
   path.join(OUT, 'index.ts'),
@@ -254,6 +257,6 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(OUT, 'types.ts'),
-  `export type Matrix = [number, number, number, number, number, number];\n\nexport type DrawingCategory = 'animals' | 'food' | 'objects';\n\ninterface Geo {\n  d: string;\n  transform?: Matrix;\n  fillRule?: 'evenodd';\n}\n\n/** Boyanabilir kapalı alan (başlangıç #FFFFFF) veya kilitli siyah detay. */\nexport type Layer =\n  | (Geo & { kind: 'region'; id: string; fill: string; poly: number[][] })\n  | (Geo & { kind: 'solid'; fill: string; poly: number[][] });\n\n/** Kilitli dış çizgi. */\nexport interface Line extends Geo {\n  stroke: string;\n  strokeWidth?: number;\n  linejoin?: 'round' | 'miter' | 'bevel';\n  linecap?: 'round' | 'butt' | 'square';\n}\n\nexport interface Drawing {\n  id: string;\n  name: string;\n  category: DrawingCategory;\n  viewBox: string;\n  layers: Layer[];\n  lines: Line[];\n}\n`
+  `export type Matrix = [number, number, number, number, number, number];\n\nexport type DrawingCategory = 'animals' | 'food' | 'objects';\n\ninterface Geo {\n  d: string;\n  transform?: Matrix;\n  fillRule?: 'evenodd';\n}\n\n/** Boyanabilir kapalÄ± alan (baÅlangÄ±Ã§ #FFFFFF) veya kilitli siyah detay. */\nexport type Layer =\n  | (Geo & { kind: 'region'; id: string; fill: string; poly: number[][] })\n  | (Geo & { kind: 'solid'; fill: string; poly: number[][] });\n\n/** Kilitli dÄ±Å Ã§izgi. */\nexport interface Line extends Geo {\n  stroke: string;\n  strokeWidth?: number;\n  linejoin?: 'round' | 'miter' | 'bevel';\n  linecap?: 'round' | 'butt' | 'square';\n}\n\nexport interface Drawing {\n  id: string;\n  name: string;\n  category: DrawingCategory;\n  viewBox: string;\n  layers: Layer[];\n  lines: Line[];\n}\n`
 );
 console.log(reportLines.join('\n'));

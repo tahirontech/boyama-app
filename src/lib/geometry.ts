@@ -10,21 +10,31 @@ export function pointInPoly(polys: number[][], x: number, y: number): boolean {
   return inside;
 }
 
+export type StrokeTool = 'marker' | 'gradient' | 'pattern' | 'eraser';
+
 export interface Stroke {
   id: number;
   regionId: string;
+  tool: StrokeTool;
   color: string;
-  width: number; // görünüm (viewBox) birimi
-  opacity: number;
-  pts: number[]; // [x0,y0,x1,y1,...]
+  /** Gradyan Fırça için seçili gradyan kimliği */
+  gradientId?: string;
+  /** Desen Fırçası için seçili desen kimliği */
+  patternId?: string;
+  /** Görünüm (viewBox) biriminde kalınlık */
+  width: number;
+  /** Yol noktaları [x0,y0,x1,y1,...] */
+  pts: number[];
 }
 
-/** Noktalardan yumuşatılmış SVG path verisi. */
-export function strokePath(p: number[]): string {
-  if (p.length < 4) return `M${p[0]} ${p[1]}L${p[0] + 0.01} ${p[1]}`;
-  let d = `M${p[0]} ${p[1]}`;
-  for (let i = 2; i < p.length - 2; i += 2) {
-    d += `Q${p[i]} ${p[i + 1]} ${(p[i] + p[i + 2]) / 2} ${(p[i + 1] + p[i + 3]) / 2}`;
-  }
-  return d + `L${p[p.length - 2]} ${p[p.length - 1]}`;
+export interface StickerStamp {
+  id: number;
+  stickerId: string;
+  /** Görünüm (viewBox) koordinatlarında merkez nokta */
+  x: number;
+  y: number;
+  /** Görünüm (viewBox) biriminde çap */
+  size: number;
+  /** Radyan cinsinden rastgele eğim (-15° .. +15°) */
+  angle: number;
 }

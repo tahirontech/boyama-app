@@ -375,8 +375,7 @@ const drawing: Drawing = {
       ]
     },
     {
-      "kind": "region",
-      "id": "r2",
+      "kind": "solid",
       "d": "m76 48c0 2.2091-1.7909 4-4 4s-4-1.7909-4-4 1.7909-4 4-4 4 1.7909 4 4z",
       "transform": [
         5.24,
@@ -670,8 +669,7 @@ const drawing: Drawing = {
       ]
     },
     {
-      "kind": "region",
-      "id": "r3",
+      "kind": "solid",
       "d": "m76 48c0 2.2091-1.7909 4-4 4s-4-1.7909-4-4 1.7909-4 4-4 4 1.7909 4 4z",
       "transform": [
         5.24,
