@@ -81,6 +81,7 @@ interface Props {
 }
 
 // ---------- Skia yardımcıları ----------
+export const BG_REGION_ID = '__bg__';
 const CANVAS_PAD = 14;
 const PATTERN_TILE_PX = 192;
 const STICKER_TILE_PX = 256;
@@ -377,6 +378,26 @@ interface RegionItem {
   path: SkPath;
 }
 
+/** Karakterin dışındaki arka plan darbe katmanı (karakterin iç dolgularının ve siyah çizgilerin ALTINDA çizilir). */
+const BackgroundStrokeLayer = memo(function BackgroundStrokeLayer({
+  strokes,
+  live,
+  unit,
+}: {
+  strokes: Stroke[] | undefined;
+  live: Stroke | null;
+  unit: number;
+}) {
+  const hasStrokes = Boolean((strokes && strokes.length) || live);
+  if (!hasStrokes) return null;
+  return (
+    <Group layer>
+      {strokes?.map((s) => <StrokeView key={s.id} s={s} unit={unit} />)}
+      {live && <StrokeView s={live} unit={unit} />}
+    </Group>
+  );
+});
+
 /** Bir boyanabilir bölge: zemin dolgusu + o bölgeye clip'lenmiş (ve silgiyle silinebilen) darbe katmanı. */
 const RegionLayer = memo(function RegionLayer({
   item,
@@ -563,13 +584,17 @@ export const ColoringCanvas = forwardRef<CanvasHandle, Props>(function ColoringC
     ];
   };
 
-  const hit = (x: number, y: number) => {
+  const hit = (x: number, y: number): string | null => {
     const layers = cfg.current.drawing.layers;
     for (let i = layers.length - 1; i >= 0; i--) {
       const l = layers[i];
-      if (pointInPoly(l.poly, x, y)) return l.kind === 'region' ? l.id : null;
+      if (pointInPoly(l.poly, x, y)) {
+        // Kilitli siyah detaylara / göz parlamalarına dokunulduğunda null dön (arka plan yanlışlıkla boyanmasın)
+        return l.kind === 'region' ? l.id : null;
+      }
     }
-    return null;
+    // Karakterin hiçbir katmanına değmiyorsa arka plan bölgesidir
+    return BG_REGION_ID;
   };
 
   const regionHasDrawableStrokes = (rid: string) => {
@@ -837,9 +862,15 @@ export const ColoringCanvas = forwardRef<CanvasHandle, Props>(function ColoringC
     <Animated.View style={[styles.paper, popStyle]}>
       <View style={styles.sheet} onLayout={onLayout}>
         <Canvas ref={canvasRef} style={StyleSheet.absoluteFill}>
-          <Fill color="#FFFFFF" />
+          <Fill color={fills[BG_REGION_ID] ?? '#FFFFFF'} />
           <Group clip={sheetClip}>
             <Group transform={fitTransform}>
+              {/* Arka plan fırça/kalem/desen katmanı: karakter dolgularının ve konturların ALTINDA */}
+              <BackgroundStrokeLayer
+                strokes={byRegion[BG_REGION_ID]}
+                live={live && live.regionId === BG_REGION_ID ? live : null}
+                unit={unit}
+              />
               {built.order.map((o, i) =>
                 o.kind === 'region' ? (
                   <RegionLayer
