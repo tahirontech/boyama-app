@@ -7,6 +7,7 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDime
 import Animated, { FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDrawing } from '../assets/drawings';
+import { CelebrationOverlay } from '../components/CelebrationOverlay';
 import { ColorStrip, GradientStrip, PatternStrip, StickerStrip } from '../components/ColorPalette';
 import { ColoringCanvas, type CanvasHandle } from '../components/ColoringCanvas';
 import { Confetti } from '../components/Confetti';
@@ -21,6 +22,7 @@ import {
 } from '../components/ToolIcons';
 import { ToyButton } from '../components/ToyButton';
 import { success, tap } from '../lib/feedback';
+import { addFridgeArtwork } from '../lib/fridge';
 import type { StickerStamp, Stroke } from '../lib/geometry';
 import { PATTERNS, PatternDef } from '../lib/patterns';
 import { useSound } from '../lib/sound';
@@ -109,6 +111,10 @@ export default function PaintScreen() {
   const [tool, setTool] = useState<Tool>('bucket');
   const [sizeIdx, setSizeIdx] = useState(1);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+  const [celebrationUri, setCelebrationUri] = useState<string | null>(null);
+  const [celebrationB64, setCelebrationB64] = useState<string | null>(null);
+  const [hanging, setHanging] = useState(false);
   const [confetti, setConfetti] = useState(0);
   const [toast, setToast] = useState<{ text: string; kind: ToastKind; k: number } | null>(null);
   const shotRef = useRef<CanvasHandle>(null);
@@ -230,6 +236,57 @@ export default function PaintScreen() {
     setStickers([]);
   };
 
+  /** Sol üst yeşil Onay (Tik) butonu: eserin anlık görüntüsünü alıp "Boyadığın Canlansın!" kutlama ekranını açar. */
+  const openCelebration = () => {
+    const b64 = shotRef.current?.snapshot() ?? null;
+    if (b64) {
+      setCelebrationB64(b64);
+      setCelebrationUri(`data:image/png;base64,${b64}`);
+    }
+    success();
+    play('celebrate');
+    setCelebrating(true);
+  };
+
+  /** "Buzdolabına As": eseri uygulama içi Buzdolabım'a (ve mobilde izin varsa galeriye) kaydedip galeriye yönlendirir. */
+  const hangOnFridge = async () => {
+    if (!drawing || hanging) return;
+    setHanging(true);
+    try {
+      const b64 = celebrationB64 ?? shotRef.current?.snapshot();
+      if (b64) {
+        const dataUri = `data:image/png;base64,${b64}`;
+        await addFridgeArtwork({
+          drawingId: drawing.id,
+          name: drawing.name,
+          dataUri,
+        });
+        if (Platform.OS !== 'web') {
+          try {
+            const perm = await MediaLibrary.requestPermissionsAsync(true);
+            if (perm.granted) {
+              const uri = `${FileSystem.cacheDirectory}boyama-${Date.now()}.png`;
+              await FileSystem.writeAsStringAsync(uri, b64, { encoding: FileSystem.EncodingType.Base64 });
+              await MediaLibrary.saveToLibraryAsync(uri);
+            }
+          } catch {
+            /* medya kütüphanesi izni yoksa bile Buzdolabım kaydı tamamlandı */
+          }
+        }
+      }
+      success();
+      play('save');
+      setCelebrating(false);
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace({ pathname: '/gallery', params: { tab: 'fridge' } });
+      }
+    } finally {
+      setHanging(false);
+    }
+  };
+
   const save = async () => {
     try {
       const b64 = shotRef.current?.snapshot();
@@ -330,7 +387,13 @@ export default function PaintScreen() {
         {/* SOL RAY */}
         <View style={styles.leftRail}>
           <View style={styles.railGroup}>
-            <ToyButton color={COLORS.green} round height={leftBtn} onPress={() => router.back()} accessibilityLabel="Tamam">
+            <ToyButton
+              color={COLORS.green}
+              round
+              height={leftBtn}
+              onPress={openCelebration}
+              accessibilityLabel="Onayla ve Kutla"
+            >
               <Ionicons name="checkmark" size={leftBtn * 0.62} color="#fff" />
             </ToyButton>
             <ToyButton color={COLORS.skyDark} round height={leftBtn} onPress={save} accessibilityLabel="Kaydet">
@@ -436,6 +499,16 @@ export default function PaintScreen() {
           <Text style={styles.toastText}>{toast.text}</Text>
         </Animated.View>
       )}
+
+      {/* "Boyadığın Canlansın!" Kutlama Ekranı */}
+      <CelebrationOverlay
+        visible={celebrating}
+        imageUri={celebrationUri}
+        drawingName={drawing.name}
+        saving={hanging}
+        onHangOnFridge={hangOnFridge}
+        onContinuePainting={() => setCelebrating(false)}
+      />
 
       <Modal
         transparent
