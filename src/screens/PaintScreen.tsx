@@ -108,7 +108,7 @@ export default function PaintScreen() {
   const [gradient, setGradient] = useState<GradientDef>(GRADIENTS[0]);
   const [pattern, setPattern] = useState<PatternDef>(PATTERNS[0]);
   const [sticker, setSticker] = useState<StickerDef>(STICKERS[0]);
-  const [tool, setTool] = useState<Tool>('bucket');
+  const [tool, setTool] = useState<Tool>('gradient');
   const [sizeIdx, setSizeIdx] = useState(1);
   const [confirmClear, setConfirmClear] = useState(false);
   const [celebrating, setCelebrating] = useState(false);

@@ -27,7 +27,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { drawings } from '../src/assets/drawings';
 import type { Drawing, DrawingCategory } from '../src/assets/drawings/types';
 import { DrawingPreview } from '../src/components/DrawingPreview';
-import { FunBackground } from '../src/components/FunBackground';
+import { SkyCloudBackground } from '../src/components/SkyCloudBackground';
 import { ToyButton } from '../src/components/ToyButton';
 import { tap } from '../src/lib/feedback';
 import {
@@ -230,7 +230,7 @@ export default function Gallery() {
   };
 
   return (
-    <FunBackground color={filter === 'fridge' ? '#CFF5E7' : '#7FD6FF'}>
+    <SkyCloudBackground>
       <View
         style={[
           styles.header,
@@ -273,7 +273,7 @@ export default function Gallery() {
 
       {filter === 'fridge' ? (
         fridgeItems.length === 0 ? (
-          <View style={styles.emptyFridge}>
+          <View style={[styles.emptyFridge, styles.listLayer]}>
             <Text style={{ fontSize: 68 }}>🧲🎨</Text>
             <Text style={styles.emptyTitle}>Buzdolabı henüz boş!</Text>
             <Text style={styles.emptySub}>Bir resmi boyayıp yeşil tike basarak buraya asabilirsin.</Text>
@@ -288,6 +288,7 @@ export default function Gallery() {
             data={fridgeItems}
             numColumns={cols}
             keyExtractor={(a) => a.id}
+            style={styles.listLayer}
             contentContainerStyle={{
               padding: pad / 2,
               paddingLeft: insets.left + pad / 2,
@@ -311,6 +312,7 @@ export default function Gallery() {
           data={list}
           numColumns={cols}
           keyExtractor={(d) => d.id}
+          style={styles.listLayer}
           contentContainerStyle={{
             padding: pad / 2,
             paddingLeft: insets.left + pad / 2,
@@ -388,25 +390,27 @@ export default function Gallery() {
           )}
         </Pressable>
       </Modal>
-    </FunBackground>
+    </SkyCloudBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingBottom: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingBottom: 10, zIndex: 10 },
+  listLayer: { flex: 1, zIndex: 5 },
   filters: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   filterText: { fontFamily: FONT.bold, fontSize: 20 },
   card: {
     backgroundColor: '#fff',
     borderRadius: 28,
     padding: 14,
-    borderBottomWidth: 6,
-    borderColor: '#DCE6EE',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 5,
+    borderWidth: 2.5,
+    borderBottomWidth: 7,
+    borderColor: '#CFE4F5',
+    shadowColor: '#1E3A5F',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
   cardTitle: { fontFamily: FONT.bold, fontSize: 26, color: COLORS.ink, textAlign: 'center', marginTop: 6 },
   fridgeCard: {
