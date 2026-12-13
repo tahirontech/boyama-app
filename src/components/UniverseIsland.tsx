@@ -167,6 +167,9 @@ export const ArchedTitle = memo(function ArchedTitle({
   const chars = Array.from(text);
   const mid = (chars.length - 1) / 2;
   const maxMid = Math.max(1, mid);
+  const o = Math.max(2.5, Number((fontSize * 0.072).toFixed(1)));
+  const d = Math.max(2.2, Number((o * 0.82).toFixed(1)));
+  const drop = Math.max(5.5, Math.round(fontSize * 0.14));
 
   return (
     <View style={styles.titleRow} pointerEvents="none">
@@ -182,15 +185,15 @@ export const ArchedTitle = memo(function ArchedTitle({
               transform: [{ translateY: lift }, { rotate: `${tilt}deg` }],
             }}
           >
-            <Text style={[styles.outline, { fontSize, top: -2.5, left: -2.5 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: -2.5, left: 2.5 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 2.5, left: -2.5 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 2.5, left: 2.5 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: -3, left: 0 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 3, left: 0 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 0, left: -3 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 0, left: 3 }]}>{ch}</Text>
-            <Text style={[styles.outline, { fontSize, top: 5.5, left: 0 }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: -d, left: -d }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: -d, left: d }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: d, left: -d }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: d, left: d }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: -o, left: 0 }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: o, left: 0 }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: 0, left: -o }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: 0, left: o }]}>{ch}</Text>
+            <Text style={[styles.outline, { fontSize, top: drop, left: 0 }]}>{ch}</Text>
             <Text style={[styles.fgChar, { fontSize, color }]}>{ch}</Text>
           </View>
         );

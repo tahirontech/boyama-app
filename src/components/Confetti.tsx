@@ -60,7 +60,7 @@ export function Confetti({ seed, count = 46 }: { seed: number; count?: number })
   const { width, height } = useWindowDimensions();
   if (!seed) return null;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, styles.container]} pointerEvents="none">
       {Array.from({ length: count }, (_, i) => (
         <Piece key={`${seed}-${i}`} i={i} w={width} h={height} seed={seed} />
       ))}
@@ -69,5 +69,6 @@ export function Confetti({ seed, count = 46 }: { seed: number; count?: number })
 }
 
 const styles = StyleSheet.create({
+  container: { zIndex: 5, elevation: 5 },
   piece: { position: 'absolute', top: 0 },
 });

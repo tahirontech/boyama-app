@@ -2,12 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDrawing } from '../assets/drawings';
-import { CelebrationOverlay } from '../components/CelebrationOverlay';
 import { ColorStrip, GradientStrip, PatternStrip, StickerStrip } from '../components/ColorPalette';
 import { ColoringCanvas, type CanvasHandle } from '../components/ColoringCanvas';
 import { Confetti } from '../components/Confetti';
@@ -21,8 +20,14 @@ import {
   StickerStampIcon,
 } from '../components/ToolIcons';
 import { ToyButton } from '../components/ToyButton';
+import {
+  clearDrawingState,
+  getSavedDrawingSync,
+  hasAnyPaint,
+  loadSavedDrawing,
+  saveDrawingState,
+} from '../lib/artworkStore';
 import { success, tap } from '../lib/feedback';
-import { addFridgeArtwork } from '../lib/fridge';
 import type { StickerStamp, Stroke } from '../lib/geometry';
 import { PATTERNS, PatternDef } from '../lib/patterns';
 import { useSound } from '../lib/sound';
@@ -98,11 +103,13 @@ export default function PaintScreen() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { play } = useSound();
-  const drawing = getDrawing(String(id));
+  const drawingId = String(id);
+  const drawing = getDrawing(drawingId);
+  const initialSaved = getSavedDrawingSync(drawingId);
 
-  const [fills, setFills] = useState<Fills>({});
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [stickers, setStickers] = useState<StickerStamp[]>([]);
+  const [fills, setFills] = useState<Fills>(() => initialSaved?.fills ?? {});
+  const [strokes, setStrokes] = useState<Stroke[]>(() => initialSaved?.strokes ?? []);
+  const [stickers, setStickers] = useState<StickerStamp[]>(() => initialSaved?.stickers ?? []);
   const [history, setHistory] = useState<Snap[]>([]);
   const [color, setColor] = useState<PaletteColor>(PALETTE[0]);
   const [gradient, setGradient] = useState<GradientDef>(GRADIENTS[0]);
@@ -111,13 +118,11 @@ export default function PaintScreen() {
   const [tool, setTool] = useState<Tool>('gradient');
   const [sizeIdx, setSizeIdx] = useState(1);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
-  const [celebrationUri, setCelebrationUri] = useState<string | null>(null);
-  const [celebrationB64, setCelebrationB64] = useState<string | null>(null);
-  const [hanging, setHanging] = useState(false);
   const [confetti, setConfetti] = useState(0);
   const [toast, setToast] = useState<{ text: string; kind: ToastKind; k: number } | null>(null);
   const shotRef = useRef<CanvasHandle>(null);
+  const savingRef = useRef(false);
+  const dirtyRef = useRef(false);
   const colorRef = useRef(color);
   colorRef.current = color;
   const toolRef = useRef(tool);
@@ -130,6 +135,7 @@ export default function PaintScreen() {
   stickersRef.current = stickers;
 
   const pushHistory = useCallback(() => {
+    dirtyRef.current = true;
     const snap: Snap = {
       fills: fillsRef.current,
       strokes: strokesRef.current,
@@ -137,6 +143,35 @@ export default function PaintScreen() {
     };
     setHistory((h) => [...h.slice(-(MAX_UNDO - 1)), snap]);
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    dirtyRef.current = false;
+    const syncHit = getSavedDrawingSync(drawingId);
+    if (syncHit) {
+      setFills(syncHit.fills);
+      setStrokes(syncHit.strokes);
+      setStickers(syncHit.stickers);
+      setHistory([]);
+      return () => {
+        alive = false;
+      };
+    }
+    setFills({});
+    setStrokes([]);
+    setStickers([]);
+    setHistory([]);
+    loadSavedDrawing(drawingId).then((loadedState) => {
+      if (!alive || !loadedState || dirtyRef.current) return;
+      setFills(loadedState.fills);
+      setStrokes(loadedState.strokes);
+      setStickers(loadedState.stickers);
+      setHistory([]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [drawingId]);
 
   const showToast = useCallback((text: string, kind: ToastKind = 'ok') => {
     const k = Date.now();
@@ -229,6 +264,7 @@ export default function PaintScreen() {
   };
 
   const clearAll = () => {
+    dirtyRef.current = true;
     setConfirmClear(false);
     if (Object.keys(fills).length || strokes.length || stickers.length) pushHistory();
     setFills({});
@@ -236,54 +272,36 @@ export default function PaintScreen() {
     setStickers([]);
   };
 
-  /** Sol üst yeşil Onay (Tik) butonu: eserin anlık görüntüsünü alıp "Boyadığın Canlansın!" kutlama ekranını açar. */
-  const openCelebration = () => {
-    const b64 = shotRef.current?.snapshot() ?? null;
-    if (b64) {
-      setCelebrationB64(b64);
-      setCelebrationUri(`data:image/png;base64,${b64}`);
-    }
-    success();
-    play('celebrate');
-    setCelebrating(true);
-  };
-
-  /** "Buzdolabına As": eseri uygulama içi Buzdolabım'a (ve mobilde izin varsa galeriye) kaydedip galeriye yönlendirir. */
-  const hangOnFridge = async () => {
-    if (!drawing || hanging) return;
-    setHanging(true);
+  /** Sol üst yeşil Onay (✓) butonu: boyalı hali yerel hafızaya kaydeder ve ait olduğu kategoriye döner. */
+  const completeAndReturn = async () => {
+    if (!drawing || savingRef.current) return;
+    savingRef.current = true;
     try {
-      const b64 = celebrationB64 ?? shotRef.current?.snapshot();
-      if (b64) {
-        const dataUri = `data:image/png;base64,${b64}`;
-        await addFridgeArtwork({
-          drawingId: drawing.id,
-          name: drawing.name,
-          dataUri,
-        });
-        if (Platform.OS !== 'web') {
-          try {
-            const perm = await MediaLibrary.requestPermissionsAsync(true);
-            if (perm.granted) {
-              const uri = `${FileSystem.cacheDirectory}boyama-${Date.now()}.png`;
-              await FileSystem.writeAsStringAsync(uri, b64, { encoding: FileSystem.EncodingType.Base64 });
-              await MediaLibrary.saveToLibraryAsync(uri);
-            }
-          } catch {
-            /* medya kütüphanesi izni yoksa bile Buzdolabım kaydı tamamlandı */
-          }
+      const curFills = fillsRef.current;
+      const curStrokes = strokesRef.current;
+      const curStickers = stickersRef.current;
+
+      if (hasAnyPaint(curFills, curStrokes, curStickers)) {
+        const b64 = shotRef.current?.snapshot();
+        if (b64) {
+          await saveDrawingState({
+            drawingId: drawing.id,
+            previewUri: `data:image/png;base64,${b64}`,
+            fills: curFills,
+            strokes: curStrokes,
+            stickers: curStickers,
+            updatedAt: Date.now(),
+          });
         }
+      } else {
+        await clearDrawingState(drawing.id);
       }
+
       success();
       play('save');
-      setCelebrating(false);
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace({ pathname: '/gallery', params: { tab: 'fridge' } });
-      }
+      router.replace({ pathname: '/gallery', params: { tab: drawing.category } });
     } finally {
-      setHanging(false);
+      savingRef.current = false;
     }
   };
 
@@ -327,10 +345,11 @@ export default function PaintScreen() {
     );
   }
 
-  const availH = height - insets.top - insets.bottom - 20;
+  const availH = height - insets.top - insets.bottom - 24;
   const leftBtn = Math.max(46, Math.min(76, Math.floor((availH - 3 * 14 - 4 * 6) / 4)));
-  const toolBtn = Math.max(44, Math.min(62, Math.floor((availH - 48 - 6 * 16) / 6)));
-  const swatch = Math.max(40, Math.min(58, Math.floor(availH / 7)));
+  const toolBtn = Math.max(46, Math.min(80, Math.floor((availH - 176) / 6)));
+  const colW = Math.max(96, toolBtn + 22);
+  const swatch = Math.max(44, Math.min(70, Math.floor(availH / 8.8)));
 
   const mode =
     tool === 'bucket'
@@ -391,8 +410,8 @@ export default function PaintScreen() {
               color={COLORS.green}
               round
               height={leftBtn}
-              onPress={openCelebration}
-              accessibilityLabel="Onayla ve Kutla"
+              onPress={completeAndReturn}
+              accessibilityLabel="Onayla ve Kaydet"
             >
               <Ionicons name="checkmark" size={leftBtn * 0.62} color="#fff" />
             </ToyButton>
@@ -433,7 +452,7 @@ export default function PaintScreen() {
         {/* SAĞ DOCKED RAY: araca göre dinamik palet şeridi (iç) + 6 araçlık çubuk (dış) */}
         <View style={styles.rightRail}>
           {renderPaletteStrip()}
-          <View style={[styles.toolCol, { height: availH }]}>
+          <View style={[styles.toolCol, { height: availH, width: colW }]}>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.toolScroll}>
               {TOOLS.map((t) => {
                 const on = tool === t.id;
@@ -448,7 +467,7 @@ export default function PaintScreen() {
                     >
                       <ToolIcon
                         tool={t.id}
-                        size={toolBtn * 0.78}
+                        size={Math.round(toolBtn * 0.84)}
                         color={color.hex}
                         gradientId={gradient.id}
                         patternId={pattern.id}
@@ -458,7 +477,7 @@ export default function PaintScreen() {
                 );
               })}
             </ScrollView>
-            <View style={[styles.sizes, !sizesActive && { opacity: 0.35 }]} pointerEvents={sizesActive ? 'auto' : 'none'}>
+            <View style={[styles.sizes, { width: colW }, !sizesActive && { opacity: 0.35 }]} pointerEvents={sizesActive ? 'auto' : 'none'}>
               {DOT.map((d, i) => (
                 <Pressable
                   key={i}
@@ -500,16 +519,6 @@ export default function PaintScreen() {
         </Animated.View>
       )}
 
-      {/* "Boyadığın Canlansın!" Kutlama Ekranı */}
-      <CelebrationOverlay
-        visible={celebrating}
-        imageUri={celebrationUri}
-        drawingName={drawing.name}
-        saving={hanging}
-        onHangOnFridge={hangOnFridge}
-        onContinuePainting={() => setCelebrating(false)}
-      />
-
       <Modal
         transparent
         visible={confirmClear}
@@ -543,7 +552,7 @@ const styles = StyleSheet.create({
   railGroup: { gap: 14, alignItems: 'center' },
   canvasWrap: { flex: 1 },
   rightRail: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  toolCol: { width: 92, alignItems: 'center' },
+  toolCol: { alignItems: 'center', marginRight: 14 },
   toolScroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 4 },
   toolWrap: { padding: 3, borderRadius: 60, borderWidth: 3, borderColor: 'transparent' },
   toolOn: { borderColor: '#3B2E5A', backgroundColor: 'rgba(255,255,255,0.7)' },
@@ -551,9 +560,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 44,
-    width: 92,
-    borderRadius: 22,
+    height: 48,
+    marginTop: 6,
+    marginBottom: 12,
+    borderRadius: 24,
     backgroundColor: 'rgba(255,255,255,0.75)',
     borderWidth: 2,
     borderBottomWidth: 4,

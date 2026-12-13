@@ -178,7 +178,7 @@ export function ColorStrip({
   height: number;
 }) {
   return (
-    <View style={[styles.wrap, { height, width: size + 62 }]}>
+    <View style={[styles.wrap, { height, width: size + 66 }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {PALETTE.map((c) => (
           <SwatchFrame
@@ -213,7 +213,7 @@ export function GradientStrip({
   height: number;
 }) {
   return (
-    <View style={[styles.wrap, styles.gradientWrap, { height, width: size + 62 }]}>
+    <View style={[styles.wrap, styles.gradientWrap, { height, width: size + 66 }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {GRADIENTS.map((g) => (
           <SwatchFrame
@@ -251,7 +251,7 @@ export function PatternStrip({
   height: number;
 }) {
   return (
-    <View style={[styles.wrap, styles.patternWrap, { height, width: size + 62 }]}>
+    <View style={[styles.wrap, styles.patternWrap, { height, width: size + 66 }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {PATTERNS.map((p) => (
           <SwatchFrame
@@ -289,7 +289,7 @@ export function StickerStrip({
   height: number;
 }) {
   return (
-    <View style={[styles.wrap, styles.stickerWrap, { height, width: size + 62 }]}>
+    <View style={[styles.wrap, styles.stickerWrap, { height, width: size + 66 }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {STICKERS.map((s) => (
           <SwatchFrame
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,252,240,0.86)',
     borderColor: '#9ED8F8',
   },
-  content: { paddingVertical: 14, paddingRight: 8, gap: 12, alignItems: 'center' },
+  content: { paddingTop: 16, paddingBottom: 26, paddingRight: 12, paddingLeft: 4, gap: 14, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
   arrow: { width: 24, alignItems: 'center' },
   swatch: { alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderBottomWidth: 7 },

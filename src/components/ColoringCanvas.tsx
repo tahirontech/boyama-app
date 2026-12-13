@@ -469,6 +469,14 @@ export const ColoringCanvas = forwardRef<CanvasHandle, Props>(function ColoringC
   const pendingLive = useRef<Stroke | null>(null);
   const pop = useSharedValue(1);
 
+  // Kaydedilmiş boyamalar yüklendiğinde yeni darbe/çıkartmaların ID'lerinin çakışmamasını sağla
+  useEffect(() => {
+    let maxId = 0;
+    for (const s of strokes) if (s.id > maxId) maxId = s.id;
+    for (const st of stickers) if (st.id > maxId) maxId = st.id;
+    if (maxId >= itemSeq) itemSeq = maxId + 1;
+  }, [strokes, stickers]);
+
   const startPopLoop = useCallback(() => {
     if (popRafRef.current != null) return;
     const tick = () => {

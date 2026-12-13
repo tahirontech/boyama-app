@@ -15,13 +15,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { ParentModal, PremiumModal } from '../src/components/HomeModals';
 import { SkyCloudBackground } from '../src/components/SkyCloudBackground';
 import { ToyButton } from '../src/components/ToyButton';
 import { ArchedTitle, UNIVERSE_LIST, type UniverseDef, UniverseIsland } from '../src/components/UniverseIsland';
 import { tap } from '../src/lib/feedback';
-import { useFridgeArtworks } from '../src/lib/fridge';
 import { useSound } from '../src/lib/sound';
 import { COLORS, FONT } from '../src/theme';
 
@@ -66,22 +65,6 @@ function CloudParentButton({ compact, onPress }: { compact: boolean; onPress: ()
         </View>
       </Animated.View>
     </Pressable>
-  );
-}
-
-/** Sol alt: Mıknatıslı Mini Buzdolabı Sergim ikonu */
-function FridgeMiniIcon({ size }: { size: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 44 44">
-      <Rect x="7" y="4" width="30" height="36" rx="6" fill="#E0F2FE" stroke="#3B2E5A" strokeWidth={2.4} />
-      <Path d="M 7 18 H 37" stroke="#3B2E5A" strokeWidth={2.2} />
-      <Rect x="11" y="9" width="3" height="6" rx="1.5" fill="#3B2E5A" />
-      <Rect x="11" y="22" width="3" height="9" rx="1.5" fill="#3B2E5A" />
-      {/* Buzdolabı üzerindeki resim + kırmızı mıknatıs */}
-      <Rect x="18" y="21" width="14" height="14" rx="2.5" fill="#FFFFFF" stroke="#3B2E5A" strokeWidth={1.8} />
-      <Path d="M 20 32 L 24 26 L 27 29 L 29 27 L 31 32 Z" fill="#38D97A" />
-      <Circle cx="25" cy="21" r="3" fill="#FF5A5F" stroke="#3B2E5A" strokeWidth={1.5} />
-    </Svg>
   );
 }
 
@@ -315,7 +298,7 @@ function OrbitalUniverseCard({
         pointerEvents="none"
         style={[
           styles.orbitalTitleAnchor,
-          { width: Math.max(460, centerWrapperSize) },
+          { width: Math.max(680, centerWrapperSize) },
           titleAnimStyle,
         ]}
       >
@@ -330,7 +313,6 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { enabled, toggle } = useSound();
-  const fridgeItems = useFridgeArtworks();
 
   const total = UNIVERSE_LIST.length;
   const [activeStep, setActiveStep] = useState(0);
@@ -359,9 +341,9 @@ export default function Home() {
   const compact = height < 520;
   const large = height >= 820;
 
-  const centerImageSize = Math.round(Math.max(264, Math.min(704, height * 0.77, width * 0.407)));
+  const centerImageSize = Math.round(Math.max(320, Math.min(880, height * 0.96, width * 0.48)));
   const centerWrapperSize = centerImageSize + 16;
-  const sideImageSize = Math.round(Math.max(160, Math.min(385, centerImageSize * 0.56)));
+  const sideImageSize = Math.round(Math.max(195, Math.min(482, centerImageSize * 0.56)));
   const sideWrapperSize = sideImageSize + 12;
   const sideRatio = sideImageSize / centerImageSize;
   const glowSize = Math.round(centerImageSize * 1.15);
@@ -371,12 +353,12 @@ export default function Home() {
   const arrowInnerX = arrowEdgeOffset + arrowSize;
   const heroPaintedLeftX = width / 2 - centerImageSize * 0.34;
   const sideCenterX = (arrowInnerX + heroPaintedLeftX) / 2;
-  const sideOffset = Math.max(arrowInnerX + 10, Math.round(sideCenterX - sideWrapperSize / 2));
-  const sideDistance = Math.max(200, Math.round(width / 2 - (sideOffset + sideWrapperSize / 2)));
+  const sideDistance = Math.max(180, Math.round(width / 2 - sideCenterX));
 
-  const orbitTopY = Math.round(centerImageSize * 0.385);
-  const titleFontSize = compact ? 28 : large ? 44 : 38;
-  const belowOverlap = -Math.round(centerImageSize * 0.145);
+  const orbitTopY = Math.round(centerImageSize * 0.395);
+  const titleFontSize = compact ? 35 : large ? 55 : 48;
+  const visualStageH = Math.round(centerImageSize * 0.7);
+  const stageTopPad = Math.round(titleFontSize * 0.85);
 
   const dragSpanRef = useRef(sideDistance);
   dragSpanRef.current = Math.max(180, sideDistance);
@@ -400,19 +382,6 @@ export default function Home() {
   const goNext = useCallback(() => {
     commitStep(stepRef.current + 1, true);
   }, [commitStep]);
-
-  const goTo = useCallback(
-    (targetIdx: number) => {
-      const currentMod = ((stepRef.current % total) + total) % total;
-      let diff = targetIdx - currentMod;
-      if (diff > total / 2) diff -= total;
-      if (diff < -total / 2) diff += total;
-      if (diff !== 0) {
-        commitStep(stepRef.current + diff, true);
-      }
-    },
-    [commitStep, total]
-  );
 
   const stagePanResponder = useMemo(
     () =>
@@ -456,8 +425,6 @@ export default function Home() {
     },
     [router]
   );
-
-  const activeUniverse = UNIVERSE_LIST[activeIndex] ?? UNIVERSE_LIST[0];
 
   return (
     <SkyCloudBackground>
@@ -505,7 +472,7 @@ export default function Home() {
 
       {/* Orta: Sonsuz Döngü Evrenler Sahnesi + Yörüngesel Başlıklar (< [Sol] [Merkez + Glow] [Sağ] >) + Rozet & Noktalar */}
       <View style={styles.carouselStage} {...stagePanResponder.panHandlers}>
-        <View style={[styles.stageRow, { height: centerWrapperSize + 12 }]}>
+        <View style={[styles.stageRow, { height: visualStageH, marginTop: stageTopPad }]}>
           <HeroGlow size={glowSize} />
 
           {UNIVERSE_LIST.map((u, idx) => (
@@ -545,47 +512,9 @@ export default function Home() {
             <SoftNavArrow direction="forward" size={arrowSize} onPress={goNext} />
           </View>
         </View>
-
-        {/* Aktif Evren Altı: Geniş Yeşil/Kilit Hap Rozeti + Minik Ortalanmış Sayfa Noktaları */}
-        <View style={[styles.belowIslandWrap, { marginTop: belowOverlap }]}>
-          <Pressable
-            onPress={() => openUniverse(activeUniverse)}
-            accessibilityRole="button"
-            accessibilityLabel={activeUniverse.statusLabel}
-            style={({ pressed }) => [
-              styles.statusPill,
-              compact && styles.statusPillCompact,
-              large && styles.statusPillLarge,
-              activeUniverse.locked ? styles.statusPillLocked : styles.statusPillFree,
-              pressed && styles.statusPillPressed,
-            ]}
-          >
-            <Text
-              style={[
-                styles.statusPillText,
-                compact && { fontSize: 14 },
-                large && { fontSize: 20 },
-                activeUniverse.locked && styles.statusPillLockedText,
-              ]}
-            >
-              {activeUniverse.statusLabel}
-            </Text>
-          </Pressable>
-
-          <View style={styles.dotsRow}>
-            {UNIVERSE_LIST.map((u, idx) => {
-              const on = idx === activeIndex;
-              return (
-                <Pressable key={u.id} onPress={() => goTo(idx)} hitSlop={6} accessibilityRole="button" accessibilityLabel={u.title}>
-                  <View style={[styles.dot, on && styles.dotActive]} />
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
       </View>
 
-      {/* Alt Bar: Sol Alt (Buzdolabı Sergim) & Sağ Alt (Sihirli Kazı-Kazan Hızlı Erişim) */}
+      {/* Alt Bar: Sağ Alt (Sihirli Kazı-Kazan Hızlı Erişim) */}
       <View
         style={[
           styles.bottomBar,
@@ -597,23 +526,6 @@ export default function Home() {
         ]}
         pointerEvents="box-none"
       >
-        <ToyButton
-          color="#FFFFFF"
-          height={compact ? 50 : 62}
-          depth={6}
-          radius={26}
-          onPress={() => router.push({ pathname: '/gallery', params: { tab: 'fridge' } })}
-          accessibilityLabel="Buzdolabı Sergim"
-        >
-          <FridgeMiniIcon size={compact ? 28 : 36} />
-          <View>
-            <Text style={[styles.fridgeText, compact && { fontSize: 13.5, lineHeight: 16 }]}>Buzdolabı</Text>
-            <Text style={[styles.fridgeText, compact && { fontSize: 13.5, lineHeight: 16 }]}>
-              Sergim{fridgeItems.length ? ` (${fridgeItems.length})` : ''}
-            </Text>
-          </View>
-        </ToyButton>
-
         <MagicQuickCard compact={compact} onPress={() => router.push({ pathname: '/magic', params: { quick: '1' } })} />
       </View>
 
@@ -705,83 +617,12 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  belowIslandWrap: {
-    alignItems: 'center',
-    gap: 8,
-    zIndex: 22,
-  },
-  statusPill: {
-    paddingVertical: 10,
-    paddingHorizontal: 28,
-    borderRadius: 999,
-    borderWidth: 2.5,
-    borderBottomWidth: 5,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 5,
-  },
-  statusPillCompact: {
-    paddingVertical: 6,
-    paddingHorizontal: 20,
-    borderBottomWidth: 4,
-  },
-  statusPillLarge: {
-    paddingVertical: 12,
-    paddingHorizontal: 34,
-  },
-  statusPillPressed: {
-    transform: [{ translateY: 2 }],
-  },
-  statusPillFree: {
-    backgroundColor: '#22C55E',
-    borderColor: '#15803D',
-  },
-  statusPillLocked: {
-    backgroundColor: '#FFB800',
-    borderColor: '#3B2E5A',
-  },
-  statusPillText: {
-    fontFamily: FONT.bold,
-    fontSize: 18,
-    color: '#FFFFFF',
-  },
-  statusPillLockedText: {
-    color: '#261B47',
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(59,46,90,0.28)',
-  },
-  dotActive: {
-    width: 20,
-    backgroundColor: '#FFD23F',
-    borderWidth: 1.5,
-    borderColor: COLORS.ink,
-  },
   bottomBar: {
     position: 'absolute',
     zIndex: 25,
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'space-between',
-  },
-  fridgeText: {
-    fontFamily: FONT.bold,
-    fontSize: 16,
-    color: COLORS.ink,
-    lineHeight: 19,
+    justifyContent: 'flex-end',
   },
   magicCard: {
     flexDirection: 'row',
